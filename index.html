@@ -103,6 +103,24 @@
       font-size: 15px;
     }
 
+    #unmute-overlay {
+      position: absolute;
+      top: 0; left: 0; right: 0; bottom: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: rgba(0,0,0,0.55);
+      z-index: 10;
+    }
+
+    #unmute-btn {
+      font-size: 17px;
+      padding: 14px 28px;
+      border-radius: 8px;
+      background: #bf94ff;
+      color: #0e0e10;
+    }
+
     #resize-handle {
       width: 5px;
       flex-shrink: 0;
@@ -136,31 +154,24 @@
       cursor: pointer;
       border: 2px solid transparent;
       flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
       transition: border-color 0.15s;
     }
 
     .thumb:hover { border-color: #bf94ff; }
     .thumb.active { border-color: #a970ff; }
 
-    .thumb iframe {
-      width: 100%;
-      height: 100%;
-      border: none;
-      pointer-events: none;
-    }
-
     .thumb-label {
-      position: absolute;
-      bottom: 0;
-      left: 0;
-      right: 0;
       padding: 4px 8px;
-      background: rgba(0,0,0,0.7);
-      font-size: 11px;
+      font-size: 13px;
       font-weight: 600;
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
+      text-align: center;
+      max-width: 100%;
     }
 
     .thumb-remove {
@@ -216,6 +227,7 @@
 <script>
   const streams = [];   // { id, platform, channel, label }
   let mainId = null;
+  let audioUnlocked = false;
 
   const DEFAULTS = [
     { platform: 'kick', channel: 'solomission' },
@@ -232,9 +244,23 @@
     if (platform === 'twitch') {
       return `https://player.twitch.tv/?channel=${encodeURIComponent(channel)}&parent=${parent}&autoplay=true&muted=${muted}`;
     } else if (platform === 'kick') {
-      return `https://player.kick.com/${encodeURIComponent(channel)}${muted ? '?muted=true' : ''}`;
+      return `https://player.kick.com/${encodeURIComponent(channel)}?autoplay=true${muted ? '&muted=true' : ''}`;
     } else {
       return `https://www.youtube.com/embed/${encodeURIComponent(channel)}?autoplay=1&mute=${muted ? 1 : 0}`;
+    }
+  }
+
+  function enableAudio() {
+    audioUnlocked = true;
+    const overlay = document.getElementById('unmute-overlay');
+    if (overlay) overlay.remove();
+    // Reload main iframe now that user has interacted — browser will allow audio
+    if (mainId) {
+      const stream = streams.find(s => s.id === mainId);
+      const iframe = document.getElementById('main-frame').querySelector('iframe');
+      if (stream && iframe) {
+        iframe.src = buildEmbedUrl(stream.platform, stream.channel, false);
+      }
     }
   }
 
@@ -269,6 +295,18 @@
       frame.appendChild(iframe);
     }
     iframe.src = buildEmbedUrl(stream.platform, stream.channel, false);
+
+    // On first load show a tap-to-unlock overlay since browsers block autoplay audio
+    if (!audioUnlocked && !document.getElementById('unmute-overlay')) {
+      const overlay = document.createElement('div');
+      overlay.id = 'unmute-overlay';
+      const btn = document.createElement('button');
+      btn.id = 'unmute-btn';
+      btn.textContent = '▶  Tap here for audio';
+      btn.onclick = enableAudio;
+      overlay.appendChild(btn);
+      frame.appendChild(overlay);
+    }
 
     renderSidebar();
   }
@@ -308,12 +346,8 @@
     for (const s of streams) {
       if (s.id === mainId) continue;
       const thumb = document.createElement('div');
-      thumb.className = 'thumb' + (s.id === mainId ? ' active' : '');
+      thumb.className = 'thumb';
       thumb.dataset.id = s.id;
-
-      const iframe = document.createElement('iframe');
-      iframe.src = buildEmbedUrl(s.platform, s.channel, true);
-      iframe.allow = 'autoplay';
 
       const label = document.createElement('div');
       label.className = 'thumb-label';
@@ -325,7 +359,6 @@
       removeBtn.textContent = '✕';
       removeBtn.onclick = (e) => { e.stopPropagation(); removeStream(s.id); };
 
-      thumb.appendChild(iframe);
       thumb.appendChild(label);
       thumb.appendChild(removeBtn);
       thumb.onclick = () => setMain(s.id);
@@ -370,7 +403,6 @@
     handle.classList.add('dragging');
     document.body.style.cursor = 'col-resize';
     document.body.style.userSelect = 'none';
-    // Block iframe mouse capture while dragging
     document.querySelectorAll('iframe').forEach(f => f.style.pointerEvents = 'none');
   });
 
