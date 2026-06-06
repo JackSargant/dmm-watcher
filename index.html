@@ -1,0 +1,381 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Multi-Stream Viewer</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+
+    body {
+      background: #0e0e10;
+      color: #efeff1;
+      font-family: Inter, sans-serif;
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    header {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 8px 16px;
+      background: #18181b;
+      border-bottom: 1px solid #2f2f35;
+      flex-shrink: 0;
+    }
+
+    header h1 { font-size: 15px; font-weight: 600; color: #bf94ff; }
+
+    #add-form {
+      display: flex;
+      gap: 8px;
+      margin-left: auto;
+    }
+
+    #add-form input {
+      background: #2f2f35;
+      border: 1px solid #3f3f46;
+      border-radius: 4px;
+      color: #efeff1;
+      padding: 5px 10px;
+      font-size: 13px;
+      width: 180px;
+      outline: none;
+    }
+
+    #add-form input:focus { border-color: #bf94ff; }
+
+    #add-form select {
+      background: #2f2f35;
+      border: 1px solid #3f3f46;
+      border-radius: 4px;
+      color: #efeff1;
+      padding: 5px 8px;
+      font-size: 13px;
+      outline: none;
+    }
+
+    button {
+      background: #bf94ff;
+      color: #0e0e10;
+      border: none;
+      border-radius: 4px;
+      padding: 5px 12px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    button:hover { background: #a970ff; }
+
+    #layout {
+      display: flex;
+      flex: 1;
+      overflow: hidden;
+      gap: 4px;
+      padding: 4px;
+    }
+
+    #main-frame {
+      flex: 1;
+      background: #000;
+      border-radius: 6px;
+      overflow: hidden;
+      position: relative;
+    }
+
+    #main-frame iframe {
+      width: 100%;
+      height: 100%;
+      border: none;
+      display: block;
+    }
+
+    #main-frame .placeholder {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      height: 100%;
+      color: #535357;
+      font-size: 15px;
+    }
+
+    #resize-handle {
+      width: 5px;
+      flex-shrink: 0;
+      cursor: col-resize;
+      background: transparent;
+      border-radius: 4px;
+      transition: background 0.15s;
+    }
+
+    #resize-handle:hover, #resize-handle.dragging { background: #bf94ff; }
+
+    #sidebar {
+      width: 220px;
+      min-width: 120px;
+      max-width: 600px;
+      flex-shrink: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      overflow-y: auto;
+    }
+
+    #sidebar::-webkit-scrollbar { width: 4px; }
+    #sidebar::-webkit-scrollbar-thumb { background: #3f3f46; border-radius: 4px; }
+
+    .thumb {
+      position: relative;
+      background: #18181b;
+      border-radius: 6px;
+      overflow: hidden;
+      cursor: pointer;
+      border: 2px solid transparent;
+      flex-shrink: 0;
+      transition: border-color 0.15s;
+    }
+
+    .thumb:hover { border-color: #bf94ff; }
+    .thumb.active { border-color: #a970ff; }
+
+    .thumb iframe {
+      width: 100%;
+      height: 100%;
+      border: none;
+      pointer-events: none;
+    }
+
+    .thumb-label {
+      position: absolute;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      padding: 4px 8px;
+      background: rgba(0,0,0,0.7);
+      font-size: 11px;
+      font-weight: 600;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .thumb-remove {
+      position: absolute;
+      top: 4px;
+      right: 4px;
+      background: rgba(0,0,0,0.65);
+      color: #efeff1;
+      border: none;
+      border-radius: 3px;
+      font-size: 11px;
+      padding: 1px 5px;
+      cursor: pointer;
+      display: none;
+    }
+
+    .thumb:hover .thumb-remove { display: block; }
+    .thumb-remove:hover { background: #eb0400; }
+
+    #empty-sidebar {
+      color: #535357;
+      font-size: 12px;
+      text-align: center;
+      padding: 16px 8px;
+    }
+  </style>
+</head>
+<body>
+
+<header>
+  <h1>Multi-Stream Viewer</h1>
+  <div id="add-form">
+    <select id="platform-select">
+      <option value="twitch">Twitch</option>
+      <option value="kick">Kick</option>
+      <option value="youtube">YouTube</option>
+    </select>
+    <input id="channel-input" type="text" placeholder="Channel / Video ID" />
+    <button onclick="addStream()">Add Stream</button>
+  </div>
+</header>
+
+<div id="layout">
+  <div id="main-frame">
+    <div class="placeholder" id="main-placeholder">Add a stream to get started</div>
+  </div>
+  <div id="resize-handle"></div>
+  <div id="sidebar">
+    <div id="empty-sidebar">Add streams — they'll appear here</div>
+  </div>
+</div>
+
+<script>
+  const streams = [];   // { id, platform, channel, label }
+  let mainId = null;
+
+  let idCounter = 0;
+  function uid() { return ++idCounter; }
+
+  function buildEmbedUrl(platform, channel, muted = false) {
+    const parent = location.hostname || 'localhost';
+    if (platform === 'twitch') {
+      return `https://player.twitch.tv/?channel=${encodeURIComponent(channel)}&parent=${parent}&autoplay=true&muted=${muted}`;
+    } else if (platform === 'kick') {
+      return `https://player.kick.com/${encodeURIComponent(channel)}${muted ? '?muted=true' : ''}`;
+    } else {
+      return `https://www.youtube.com/embed/${encodeURIComponent(channel)}?autoplay=1&mute=${muted ? 1 : 0}`;
+    }
+  }
+
+  function addStream() {
+    const platform = document.getElementById('platform-select').value;
+    const raw = document.getElementById('channel-input').value.trim();
+    if (!raw) return;
+    document.getElementById('channel-input').value = '';
+
+    const id = uid();
+    const label = raw;
+    streams.push({ id, platform, channel: raw, label });
+
+    if (streams.length === 1) {
+      setMain(id);
+    }
+
+    renderSidebar();
+  }
+
+  function setMain(id) {
+    mainId = id;
+    const stream = streams.find(s => s.id === id);
+    const frame = document.getElementById('main-frame');
+    document.getElementById('main-placeholder')?.remove();
+
+    let iframe = frame.querySelector('iframe');
+    if (!iframe) {
+      iframe = document.createElement('iframe');
+      iframe.allowFullscreen = true;
+      iframe.allow = 'autoplay; fullscreen';
+      frame.appendChild(iframe);
+    }
+    iframe.src = buildEmbedUrl(stream.platform, stream.channel, false);
+
+    renderSidebar();
+  }
+
+  function removeStream(id) {
+    const idx = streams.findIndex(s => s.id === id);
+    if (idx === -1) return;
+    streams.splice(idx, 1);
+
+    if (mainId === id) {
+      mainId = null;
+      const frame = document.getElementById('main-frame');
+      frame.querySelector('iframe')?.remove();
+      if (streams.length > 0) {
+        setMain(streams[0].id);
+      } else {
+        const p = document.createElement('div');
+        p.className = 'placeholder';
+        p.id = 'main-placeholder';
+        p.textContent = 'Add a stream to get started';
+        frame.appendChild(p);
+      }
+    }
+
+    renderSidebar();
+  }
+
+  function renderSidebar() {
+    const sidebar = document.getElementById('sidebar');
+    sidebar.innerHTML = '';
+
+    if (streams.length === 0) {
+      sidebar.innerHTML = '<div id="empty-sidebar">Add streams — they\'ll appear here</div>';
+      return;
+    }
+
+    for (const s of streams) {
+      if (s.id === mainId) continue;
+      const thumb = document.createElement('div');
+      thumb.className = 'thumb' + (s.id === mainId ? ' active' : '');
+      thumb.dataset.id = s.id;
+
+      const iframe = document.createElement('iframe');
+      iframe.src = buildEmbedUrl(s.platform, s.channel, true);
+      iframe.allow = 'autoplay';
+
+      const label = document.createElement('div');
+      label.className = 'thumb-label';
+      const emoji = s.platform === 'twitch' ? '🟣' : s.platform === 'kick' ? '🟢' : '🔴';
+      label.textContent = `${emoji} ${s.label}`;
+
+      const removeBtn = document.createElement('button');
+      removeBtn.className = 'thumb-remove';
+      removeBtn.textContent = '✕';
+      removeBtn.onclick = (e) => { e.stopPropagation(); removeStream(s.id); };
+
+      thumb.appendChild(iframe);
+      thumb.appendChild(label);
+      thumb.appendChild(removeBtn);
+      thumb.onclick = () => setMain(s.id);
+
+      sidebar.appendChild(thumb);
+    }
+
+    updateThumbHeights();
+  }
+
+  function updateThumbHeights() {
+    const thumbs = document.querySelectorAll('.thumb');
+    if (!thumbs.length) return;
+    const sidebarEl = document.getElementById('sidebar');
+    const available = sidebarEl.clientHeight - (thumbs.length - 1) * 4; // subtract gaps
+    const h = Math.floor(available / thumbs.length);
+    thumbs.forEach(t => t.style.height = h + 'px');
+  }
+
+  window.addEventListener('resize', updateThumbHeights);
+
+  // Allow pressing Enter to add
+  document.getElementById('channel-input').addEventListener('keydown', e => {
+    if (e.key === 'Enter') addStream();
+  });
+
+  // Sidebar resize
+  const handle = document.getElementById('resize-handle');
+  const sidebar = document.getElementById('sidebar');
+  let resizing = false;
+
+  handle.addEventListener('mousedown', e => {
+    resizing = true;
+    handle.classList.add('dragging');
+    document.body.style.cursor = 'col-resize';
+    document.body.style.userSelect = 'none';
+    // Block iframe mouse capture while dragging
+    document.querySelectorAll('iframe').forEach(f => f.style.pointerEvents = 'none');
+  });
+
+  document.addEventListener('mousemove', e => {
+    if (!resizing) return;
+    const layout = document.getElementById('layout');
+    const layoutRight = layout.getBoundingClientRect().right;
+    const newWidth = Math.min(600, Math.max(120, layoutRight - e.clientX));
+    sidebar.style.width = newWidth + 'px';
+    updateThumbHeights();
+  });
+
+  document.addEventListener('mouseup', () => {
+    if (!resizing) return;
+    resizing = false;
+    handle.classList.remove('dragging');
+    document.body.style.cursor = '';
+    document.body.style.userSelect = '';
+    document.querySelectorAll('iframe').forEach(f => f.style.pointerEvents = '');
+  });
+</script>
+</body>
+</html>
