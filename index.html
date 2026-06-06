@@ -217,6 +217,13 @@
   const streams = [];   // { id, platform, channel, label }
   let mainId = null;
 
+  const DEFAULTS = [
+    { platform: 'kick',   channel: 'solomission' },
+    { platform: 'twitch', channel: 'b0aty' },
+    { platform: 'twitch', channel: 'odablock' },
+    { platform: 'twitch', channel: 'rhys' },
+  ];
+
   let idCounter = 0;
   function uid() { return ++idCounter; }
 
@@ -339,6 +346,14 @@
   }
 
   window.addEventListener('resize', updateThumbHeights);
+
+  // Load defaults on startup
+  DEFAULTS.forEach(d => {
+    const id = uid();
+    streams.push({ id, platform: d.platform, channel: d.channel, label: d.channel });
+  });
+  if (streams.length) setMain(streams[0].id);
+  else renderSidebar();
 
   // Allow pressing Enter to add
   document.getElementById('channel-input').addEventListener('keydown', e => {
